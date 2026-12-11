@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pdx-core",
+    "crates/hoi4-model",
+    "crates/hoi4-map",
+    "crates/hoi4-gfx",
+]
+exclude = [
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"

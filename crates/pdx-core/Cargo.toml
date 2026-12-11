@@ -1,0 +1,9 @@
+[package]
+name = "pdx-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Clausewitz (PDX) script tokenizer, parser and printer"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

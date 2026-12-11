@@ -1,0 +1,12 @@
+[package]
+name = "hoi4-map"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HOI4 map model: provinces.bmp, definition.csv, states, rendering and state editing"
+
+[dependencies]
+hoi4-model = { path = "../hoi4-model" }
+pdx-core = { path = "../pdx-core" }
+image = { version = "0.25", default-features = false, features = ["bmp", "png"] }
+serde = { version = "1", features = ["derive"] }

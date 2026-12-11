@@ -1,0 +1,21 @@
+[package]
+name = "hoi4-gfx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HOI4 graphics: asset library, flags and DDS sprites (focus, events, portraits)"
+
+[dependencies]
+hoi4-model = { path = "../hoi4-model" }
+pdx-core = { path = "../pdx-core" }
+image = { version = "0.25", default-features = false, features = [
+    "bmp",
+    "dds",
+    "gif",
+    "ico",
+    "jpeg",
+    "png",
+    "tga",
+    "webp",
+] }
+serde = { version = "1", features = ["derive"] }

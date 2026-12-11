@@ -1,0 +1,14 @@
+[package]
+name = "hoi4-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HOI4 project discovery: Steam base game, mod descriptor, file inventory"
+
+[dependencies]
+dunce = "1"
+pdx-core = { path = "../pdx-core" }
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"

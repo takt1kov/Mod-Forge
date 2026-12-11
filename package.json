@@ -1,0 +1,17 @@
+{
+  "name": "hoi4-modforge",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @modforge/desktop",
+    "desktop": "npm run tauri --prefix apps/desktop -- dev",
+    "build": "npm run build -w @modforge/desktop",
+    "preview": "npm run preview -w @modforge/desktop",
+    "tauri": "npm run tauri -w @modforge/desktop",
+    "package": "node scripts/package.mjs"
+  }
+}

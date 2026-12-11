@@ -1,0 +1,251 @@
+.assets-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  height: 100%;
+}
+
+.assets-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.assets-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr) 300px;
+  gap: 14px;
+  min-height: 0;
+  flex: 1;
+}
+
+.assets-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow: auto;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.asset-tree-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.asset-tree-item:hover {
+  background: var(--bg-elev2);
+}
+
+.asset-tree-item.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.asset-folder-icon {
+  width: 12px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--warn);
+  flex-shrink: 0;
+  position: relative;
+}
+
+.asset-folder-icon::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: -3px;
+  width: 6px;
+  height: 4px;
+  border-radius: 2px 2px 0 0;
+  background: var(--warn);
+}
+
+.assets-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.assets-path {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.assets-empty {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.asset-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+}
+
+.asset-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.asset-row:hover {
+  background: var(--bg-elev2);
+}
+
+.asset-row.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.asset-file-icon {
+  width: 14px;
+  height: 16px;
+  border-radius: 3px;
+  background: #7d8798;
+  flex-shrink: 0;
+}
+
+.asset-file-icon.image {
+  background: linear-gradient(160deg, #55b685 0%, #46a8a0 100%);
+}
+
+.asset-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-size {
+  font-size: 12px;
+}
+
+.assets-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: auto;
+  min-width: 0;
+}
+
+.assets-preview > .meta,
+.assets-preview > .asset-actions {
+  min-width: 0;
+}
+
+.assets-preview .meta > div {
+  flex-wrap: wrap;
+}
+
+.assets-preview .meta dt {
+  width: 96px;
+}
+
+.assets-preview .meta dd {
+  overflow-wrap: anywhere;
+}
+
+.asset-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  padding: 10px;
+  background: repeating-conic-gradient(#171b22 0% 25%, #1c212a 0% 50%) 50% / 22px 22px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.asset-thumb img {
+  max-width: 100%;
+  max-height: 220px;
+  image-rendering: auto;
+}
+
+.asset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.flag-preview {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  padding: 10px 4px;
+}
+
+.flag-preview figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.flag-preview img {
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  image-rendering: pixelated;
+}
+
+.flag-preview figcaption {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+@media (max-width: 1080px) {
+  .assets-layout {
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+
+  .assets-preview {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .assets-preview > .meta {
+    flex: 1 1 260px;
+  }
+
+  .asset-thumb {
+    flex: 0 1 240px;
+    min-width: 220px;
+  }
+}
