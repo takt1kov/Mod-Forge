@@ -102,7 +102,7 @@ export default function FilesPanel({ project, baseGamePath, openRequest, onGoPro
     setError(null)
     setNotice(null)
     try {
-      const read = await readProjectFile(project.root, baseGamePath || null, path)
+      const read = await readProjectFile(project.root, baseGamePath || null, path, project.dependencyRoots ?? [])
       const draft = draftsRef.current[read.path]
       setFile(read)
       setOriginal(read.content)

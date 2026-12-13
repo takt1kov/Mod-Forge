@@ -38,9 +38,10 @@ type ScriptTab = 'country' | 'history' | 'ideologies'
 type HoveredColor = { line: number; rgb: [number, number, number]; target: 'script' | 'ideologies'; x: number; y: number }
 type NameDialog = { stage: 'choose' } | { stage: 'edit'; language: 'english' | 'russian'; value: string }
 
-type Props = { root: string; baseGame: string | null; onExit: () => void }
+type Props = { root: string; baseGame: string | null; dependencyRoots?: string[]; onExit: () => void }
 
 const defaultIdeologies = ['democratic', 'communism', 'fascism', 'neutrality']
+const EMPTY_DEPENDENCY_ROOTS: string[] = []
 
 function ideologyDraftKey(root: string, path: string): string {
   return `modforge:ideology-draft:${encodeURIComponent(root)}:${encodeURIComponent(path)}`
@@ -262,7 +263,7 @@ function editCountryNameLocalization(text: string, tag: string, language: 'engli
   return result
 }
 
-export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
+export default function CountryWorkspace({ root, baseGame, dependencyRoots = EMPTY_DEPENDENCY_ROOTS, onExit }: Props) {
   const { t, i18n } = useTranslation()
   const [countries, setCountries] = useState<Country[]>([])
   const [selectedTag, setSelectedTag] = useState('')
@@ -303,6 +304,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
   const [ideologySavedContent, setIdeologySavedContent] = useState<string | null>(null)
   const [knownIdeologyIds, setKnownIdeologyIds] = useState<string[]>([])
   const [ideologyValues, setIdeologyValues] = useState<IdeologyValue[]>([])
+  const [ideologyToAdd, setIdeologyToAdd] = useState('')
   const [ruling, setRuling] = useState('democratic')
   const [hoveredColor, setHoveredColor] = useState<HoveredColor | null>(null)
   const colorHideTimer = useRef<number | null>(null)
@@ -321,6 +323,8 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
   )
   const ideologyFlagSetComplete = flagIdeologies.length > 0 &&
     flagIdeologies.every((ideology) => Boolean(ideologyFlagAssignments[ideology]))
+  const availableIdeologies = [...new Set([...defaultIdeologies, ...knownIdeologyIds])]
+    .filter((id) => !ideologyValues.some((item) => item.id === id))
 
   useEffect(() => {
     autoSaveState.current = { file: ideologyScript, saved: ideologySavedContent, saving }
@@ -360,7 +364,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
     setLoadError('')
     try {
       const [modFiles, baseFiles] = await Promise.all([
-        listCountryFiles(root),
+        listCountryFiles(root, dependencyRoots),
         baseGame ? listCountryFiles(baseGame).catch(() => []) : Promise.resolve([]),
       ])
       const files = [...new Set([...modFiles, ...baseFiles])]
@@ -368,7 +372,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
       const mappings = new Map<string, string>()
       for (const path of tagFiles) {
         try {
-          const file = await readProjectFile(root, baseGame, path)
+          const file = await readProjectFile(root, baseGame, path, dependencyRoots)
           for (const [tag, definition] of parseCountryTags(file.content)) {
             if (!mappings.has(tag)) mappings.set(tag, definition)
           }
@@ -382,7 +386,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
       const names = new Map<string, { english?: string; russian?: string; englishDef?: string; russianDef?: string }>()
       for (const path of locPaths) {
         try {
-          const file = await readProjectFile(root, baseGame, path)
+          const file = await readProjectFile(root, baseGame, path, dependencyRoots)
           const language = /locali[sz]ation\/english\//i.test(path) ? 'english' : 'russian'
           for (const line of file.content.split(/\r?\n/)) {
             const match = /^\s*([A-Z0-9]+)(_DEF|_ADJ)?\s*:\s*\d*\s*"(.*)"/.exec(line)
@@ -427,7 +431,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
     } finally {
       setLoading(false)
     }
-  }, [root, baseGame, i18n.language, t])
+  }, [root, baseGame, dependencyRoots, i18n.language, t])
 
   useEffect(() => { void loadCountries() }, [loadCountries])
 
@@ -451,7 +455,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
           saveFlagSource(root, selected.tag, null)
         }
       }
-      const bytes = await countryFlagThumbnail(root, baseGame, selected.tag, ruling)
+      const bytes = await countryFlagThumbnail(root, baseGame, selected.tag, ruling, dependencyRoots)
       if (cancelled || !bytes?.length) return
       url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
       setFlagUrl(url)
@@ -460,7 +464,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
       cancelled = true
       if (url) URL.revokeObjectURL(url)
     }
-  }, [selectedTag, root, baseGame, ruling, flagVersion, useExportedFlagPreview])
+  }, [selectedTag, root, baseGame, dependencyRoots, ruling, flagVersion, useExportedFlagPreview])
 
   useEffect(() => {
     let cancelled = false
@@ -495,7 +499,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
       selected.definitionPath,
       selected.historyPath || `history/countries/${selected.tag} - ${selected.name}.txt`,
     ]
-    void Promise.all(paths.map((path) => readProjectFile(root, baseGame, path).catch(() => null))).then(([definition, history]) => {
+    void Promise.all(paths.map((path) => readProjectFile(root, baseGame, path, dependencyRoots).catch(() => null))).then(([definition, history]) => {
       if (cancelled) return
       setCountryScript(definition)
       setHistoryScript(history ?? {
@@ -506,7 +510,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
       setRuling(rulingParty(historyText))
     })
     return () => { cancelled = true }
-  }, [selectedTag, root, baseGame])
+  }, [selectedTag, root, baseGame, dependencyRoots])
 
   useEffect(() => {
     if (!ideologyPath) return
@@ -514,13 +518,12 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
     setIdeologyScript(null)
     setIdeologySavedContent(null)
     setHoveredColor(null)
-    void readProjectFile(root, baseGame, ideologyPath).then((file) => {
+    void readProjectFile(root, baseGame, ideologyPath, dependencyRoots).then((file) => {
       if (!cancelled) {
         const draft = localStorage.getItem(ideologyDraftKey(root, file.path))
         const restored = draft && draft !== file.content ? { ...file, content: draft } : file
         setIdeologyScript(restored)
         setIdeologySavedContent(file.content)
-        setKnownIdeologyIds(ideologyGroupIds(file.content))
         if (restored !== file) {
           setDirtyScript(true)
           setMessage(t('countries.draftRestored'))
@@ -528,20 +531,25 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
       }
     }).catch(() => { if (!cancelled) setIdeologyScript(null) })
     return () => { cancelled = true }
-  }, [ideologyPath, root, baseGame])
+  }, [ideologyPath, root, baseGame, dependencyRoots])
 
   useEffect(() => {
     let cancelled = false
-    void Promise.all([listCountryFiles(root), baseGame ? listCountryFiles(baseGame).catch(() => []) : Promise.resolve([])])
+    void Promise.all([listCountryFiles(root, dependencyRoots), baseGame ? listCountryFiles(baseGame).catch(() => []) : Promise.resolve([])])
       .then(([modFiles, baseFiles]) => {
         const available = [...new Set([...modFiles, ...baseFiles])].filter((path) => /^common\/ideologies\/.*\.txt$/i.test(path))
         if (!cancelled) {
           setIdeologyPaths(available)
           setIdeologyPath(available.find((path) => path.toLowerCase().endsWith('/00_ideologies.txt')) ?? available[0] ?? '')
         }
+        return Promise.all(available.map((path) => readProjectFile(root, baseGame, path, dependencyRoots).catch(() => null)))
+      })
+      .then((files) => {
+        if (cancelled) return
+        setKnownIdeologyIds([...new Set(files.flatMap((file) => file ? ideologyGroupIds(file.content) : []))])
       })
     return () => { cancelled = true }
-  }, [root, baseGame])
+  }, [root, baseGame, dependencyRoots])
 
   const filteredCountries = useMemo(() => {
     const needle = filter.trim().toLowerCase()
@@ -599,6 +607,12 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
     setHistoryScript((current) => current ? { ...current, path, content: updated, source: 'mod', readOnly: false } : current)
   }
 
+  function addExistingIdeology() {
+    if (!ideologyToAdd || !availableIdeologies.includes(ideologyToAdd)) return
+    setIdeologyValues((values) => [...values, { id: ideologyToAdd, value: '1' }])
+    setIdeologyToAdd('')
+  }
+
   async function autoInsertIdeologies(values: IdeologyValue[]) {
     if (!historyScript || !selected) return
     const path = selected.historyPath || `history/countries/${selected.tag}.txt`
@@ -623,7 +637,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
     const ids = ideologyGroupIds(content)
     if (ids.length === 0) return
     const newIds = ids.filter((id) => !knownIdeologyIds.includes(id))
-    setKnownIdeologyIds(ids)
+    setKnownIdeologyIds((current) => [...new Set([...current, ...ids])])
     if (newIds.length === 0) return
     const additions = newIds.map((id) => ({ id, value: '1' }))
     const existing = new Set(ideologyValues.map((item) => item.id))
@@ -734,7 +748,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
     setSavingName(true)
     setNameMessage('')
     try {
-      const file = await readProjectFile(root, baseGame, path).catch(() => ({
+      const file = await readProjectFile(root, baseGame, path, dependencyRoots).catch(() => ({
         path,
         source: 'mod' as const,
         content: `${header}\n`,
@@ -794,7 +808,7 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
       const [rootPath, assets, foundFlagVariants] = await Promise.all([
         assetsRoot(),
         listAssets(),
-        countryFlagIdeologies(root, selected.tag),
+        countryFlagIdeologies(root, selected.tag, dependencyRoots),
       ])
       const images = assets.filter((entry) => !entry.isDir && isImageName(entry.name))
       const definedIdeologies = [...defaultIdeologies, ...knownIdeologyIds, ...ideologyValues.map((item) => item.id)]
@@ -975,6 +989,13 @@ export default function CountryWorkspace({ root, baseGame, onExit }: Props) {
               <div className="ideology-grid">
                 {ideologyValues.map((item) => <label className="ideology-row" key={item.id}><span>{item.id}</span><div className="ideology-input-wrap"><input className="input" type="number" min="0" max="100" step="0.1" value={item.value} onChange={(event) => setIdeologyValues((values) => values.map((value) => value.id === item.id ? { ...value, value: event.target.value } : value))} /><span>%</span></div></label>)}
               </div>
+              {availableIdeologies.length > 0 && <div className="ideology-add-row">
+                <select className="input" value={ideologyToAdd} onChange={(event) => setIdeologyToAdd(event.target.value)}>
+                  <option value="">{t('countries.selectIdeology')}</option>
+                  {availableIdeologies.map((id) => <option key={id} value={id}>{id}</option>)}
+                </select>
+                <button className="btn" onClick={addExistingIdeology} disabled={!ideologyToAdd}>{t('countries.addIdeology')}</button>
+              </div>}
               {message && <div className={message.startsWith('Error:') ? 'notice error' : 'notice'}>{message}</div>}
               <p className="muted small">{historyScript?.source === 'base' ? t('countries.baseCopyHint') : t('countries.historyPath', { path: historyScript?.path ?? '' })}</p>
             </section>}

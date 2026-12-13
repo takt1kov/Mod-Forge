@@ -9,6 +9,7 @@ export type Recent = {
   root: string
   name: string
   openedAt: number
+  dependencyRoots?: string[]
 }
 
 const SETTINGS_KEY = 'modforge.settings.v1'
@@ -47,7 +48,8 @@ export function loadRecent(): Recent[] {
               typeof item === 'object' &&
               item !== null &&
               typeof (item as Recent).root === 'string' &&
-              typeof (item as Recent).name === 'string',
+              typeof (item as Recent).name === 'string' &&
+              ((item as Recent).dependencyRoots === undefined || Array.isArray((item as Recent).dependencyRoots)),
           )
           .slice(0, 8)
       }
@@ -59,7 +61,7 @@ export function loadRecent(): Recent[] {
 }
 
 export function pushRecent(project: ProjectInfo): Recent[] {
-  const entry: Recent = { root: project.root, name: project.name, openedAt: Date.now() }
+  const entry: Recent = { root: project.root, name: project.name, openedAt: Date.now(), dependencyRoots: project.dependencyRoots ?? [] }
   const next = [entry, ...loadRecent().filter((item) => item.root !== project.root)].slice(0, 8)
   localStorage.setItem(RECENT_KEY, JSON.stringify(next))
   return next

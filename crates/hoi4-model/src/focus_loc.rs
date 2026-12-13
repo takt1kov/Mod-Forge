@@ -29,10 +29,16 @@ pub struct LocIndex {
 
 impl LocIndex {
     pub fn build(root: &Path, base_game: Option<&Path>) -> LocIndex {
+        let fallbacks = base_game.into_iter().collect::<Vec<_>>();
+        Self::build_with_fallbacks(root, &fallbacks)
+    }
+
+    pub fn build_with_fallbacks(root: &Path, fallbacks: &[&Path]) -> LocIndex {
         let mut index = LocIndex::default();
         index.scan_tree(root.join("localisation"), 0);
-        if let Some(base) = base_game {
-            index.scan_tree(base.join("localisation"), 2);
+        for (priority, base) in fallbacks.iter().rev().enumerate() {
+            let rank = 2u8.saturating_add((priority as u8).saturating_mul(2));
+            index.scan_tree(base.join("localisation"), rank);
         }
         index
     }

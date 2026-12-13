@@ -32,6 +32,7 @@ type Workspace = 'map' | 'focus' | 'countries' | 'file'
 type FileWorkspaceTab = { path: string; dirty: boolean }
 
 const modes: MapMode[] = ['political', 'states', 'terrain']
+const EMPTY_DEPENDENCIES: string[] = []
 
 function draftFromState(state: MapState): StateDraft {
   return {
@@ -112,6 +113,7 @@ export default function MapWorkspace({ project, settings, onSettingsChange, onEx
     () => project.baseGame || settings.baseGamePath || null,
     [project.baseGame, settings.baseGamePath],
   )
+  const dependencyRoots = project.dependencyRoots ?? EMPTY_DEPENDENCIES
 
   const [meta, setMeta] = useState<MapMeta | null>(null)
   const [loading, setLoading] = useState(true)
@@ -199,7 +201,7 @@ export default function MapWorkspace({ project, settings, onSettingsChange, onEx
     setDrafts({})
     clearPngCache()
     try {
-      const data = await openMap(project.root, baseGame)
+      const data = await openMap(project.root, baseGame, dependencyRoots)
       setMeta(data)
     } catch (cause) {
       setMeta(null)
@@ -207,7 +209,7 @@ export default function MapWorkspace({ project, settings, onSettingsChange, onEx
     } finally {
       setLoading(false)
     }
-  }, [project.root, baseGame, clearPngCache])
+  }, [project.root, baseGame, dependencyRoots, clearPngCache])
 
   useEffect(() => {
     void loadMap()
@@ -345,7 +347,7 @@ export default function MapWorkspace({ project, settings, onSettingsChange, onEx
     }
     setSaving(true)
     try {
-      const result = await saveStates(project.root, baseGame, edits)
+      const result = await saveStates(project.root, baseGame, edits, dependencyRoots)
       setMeta(result.meta)
       setDrafts((current) => {
         const next = { ...current }
@@ -697,6 +699,7 @@ export default function MapWorkspace({ project, settings, onSettingsChange, onEx
         <FocusWorkspace
           root={project.root}
           baseGame={baseGame}
+          dependencyRoots={dependencyRoots}
           onExit={() => setActiveWorkspace('map')}
         />
       )}
@@ -705,11 +708,12 @@ export default function MapWorkspace({ project, settings, onSettingsChange, onEx
         <CountryWorkspace
           root={project.root}
           baseGame={baseGame}
+          dependencyRoots={dependencyRoots}
           onExit={() => setActiveWorkspace('map')}
         />
       )}
       {activeWorkspace === 'file' && activeFilePath && project && (
-        <WorkspaceFileEditor key={`${project.root}:${activeFilePath}`} root={project.root} baseGame={baseGame} path={activeFilePath} onDirtyChange={(dirty) => setFileTabs((tabs) => tabs.map((tab) => tab.path === activeFilePath ? { ...tab, dirty } : tab))} />
+        <WorkspaceFileEditor key={`${project.root}:${activeFilePath}`} root={project.root} baseGame={baseGame} dependencyRoots={dependencyRoots} path={activeFilePath} onDirtyChange={(dirty) => setFileTabs((tabs) => tabs.map((tab) => tab.path === activeFilePath ? { ...tab, dirty } : tab))} />
       )}
     </div>
   )

@@ -26,11 +26,14 @@ type Mode = 'view' | 'edit'
 type Props = {
   root: string
   baseGame: string | null
+  dependencyRoots?: string[]
   onExit: () => void
   onOpenFile?: (path: string) => void
 }
 
-export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: Props) {
+const EMPTY_DEPENDENCY_ROOTS: string[] = []
+
+export default function FocusWorkspace({ root, baseGame, dependencyRoots = EMPTY_DEPENDENCY_ROOTS, onExit, onOpenFile }: Props) {
   const { t } = useTranslation()
   const [files, setFiles] = useState<string[]>([])
   const [filePath, setFilePath] = useState<string>('')
@@ -80,7 +83,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
       setIconsLoaded(true)
       return
     }
-    void focusIconThumbnails(root, baseGame, sprites)
+    void focusIconThumbnails(root, baseGame, sprites, dependencyRoots)
       .then((thumbnails) => {
         if (cancelled) return
         const urls: Record<string, string> = {}
@@ -96,7 +99,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
     return () => {
       cancelled = true
     }
-  }, [tree, root, baseGame])
+  }, [tree, root, baseGame, dependencyRoots])
 
   useEffect(() => () => {
     for (const url of Object.values(iconUrls)) URL.revokeObjectURL(url)
@@ -110,7 +113,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
       setSelectedId(null)
       setAdding(false)
       try {
-        const data = await readFocusFile(root, relative)
+        const data = await readFocusFile(root, relative, dependencyRoots)
         setTree(data)
       } catch (cause) {
         setError(String(cause))
@@ -118,7 +121,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
         setLoading(false)
       }
     },
-    [root],
+    [root, dependencyRoots],
   )
 
   useEffect(() => {
@@ -126,7 +129,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
       setLoading(true)
       setError(null)
       try {
-        const list = await listFocusFiles(root)
+        const list = await listFocusFiles(root, dependencyRoots)
         setFiles(list)
         if (list.length === 0) {
           setError(t('focus.noFiles', 'No focus files found in common/national_focus/'))
@@ -134,7 +137,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
           return
         }
         setFilePath(list[0])
-        const data = await readFocusFile(root, list[0])
+        const data = await readFocusFile(root, list[0], dependencyRoots)
         setTree(data)
       } catch (cause) {
         setError(String(cause))
@@ -142,7 +145,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
         setLoading(false)
       }
     })()
-  }, [root, t])
+  }, [root, dependencyRoots, t])
 
   const byId = useMemo(() => {
     const map = new Map<string, Focus>()
@@ -213,7 +216,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
     if (!selectedId) return
     let cancelled = false
     setLocLoading(true)
-    readFocusLoc(root, baseGame, selectedId)
+    readFocusLoc(root, baseGame, selectedId, dependencyRoots)
       .then((data) => {
         if (!cancelled) setLoc(data)
       })
@@ -226,7 +229,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
     return () => {
       cancelled = true
     }
-  }, [selectedId, root, baseGame])
+  }, [selectedId, root, baseGame, dependencyRoots])
 
   // ---- code editor state ----
   function resetCodeEditor() {
@@ -256,7 +259,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
     setCodeError(null)
     const request = ++codeRequestRef.current
     try {
-      const text = await readFocusBlock(root, filePath, id)
+      const text = await readFocusBlock(root, filePath, id, dependencyRoots)
       if (request !== codeRequestRef.current) return
       setCode(text)
       setCodeLoaded(true)
@@ -409,7 +412,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
       action: 'update',
       x: nx,
       y: ny,
-    })
+    }, dependencyRoots)
       .then((updated) => {
         setTree(updated)
         setNotice(t('focus.moved', 'Focus position saved'))
@@ -491,13 +494,13 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
           setCodeError(t('focus.invalidId', 'Invalid focus id'))
           return
         }
-        const updated = await addFocusBlock(root, filePath, code)
+        const updated = await addFocusBlock(root, filePath, code, dependencyRoots)
         setTree(updated)
         setAdding(false)
         setSelectedId(id)
         setNotice(t('focus.added', 'Focus added'))
       } else if (selected) {
-        const updated = await saveFocusBlock(root, filePath, selected.id, code)
+        const updated = await saveFocusBlock(root, filePath, selected.id, code, dependencyRoots)
         setTree(updated)
         setCodeDirty(false)
         setNotice(t('focus.codeSaved', 'Focus code saved'))
@@ -518,7 +521,7 @@ export default function FocusWorkspace({ root, baseGame, onExit, onOpenFile }: P
       const updated = await saveFocusEdit(root, filePath, {
         id: selected.id,
         action: 'delete',
-      })
+      }, dependencyRoots)
       setTree(updated)
       setSelectedId(null)
       resetCodeEditor()

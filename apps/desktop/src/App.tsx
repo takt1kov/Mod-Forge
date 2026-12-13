@@ -21,6 +21,8 @@ import MapWorkspace from './components/map/MapWorkspace'
 import FocusWorkspace from './components/focus/FocusWorkspace'
 import ComingSoon from './components/ComingSoon'
 
+const EMPTY_DEPENDENCY_ROOTS: string[] = []
+
 export default function App() {
   const { t } = useTranslation()
   const [settings, setSettings] = useState<Settings>(() => loadSettings())
@@ -50,7 +52,7 @@ export default function App() {
 
     setBusy(true)
     try {
-      const info = await scanProject(dir, settings.baseGamePath || null)
+      const info = await scanProjectWithDependencies(dir)
       setProject(info)
       setRecents(pushRecent(info))
       setActive('project')
@@ -65,7 +67,8 @@ export default function App() {
     setError(null)
     setBusy(true)
     try {
-      const info = await scanProject(root, settings.baseGamePath || null)
+      const recent = loadRecent().find((item) => item.root === root)
+      const info = await scanProjectWithDependencies(root, recent?.dependencyRoots ?? [])
       setProject(info)
       setRecents(pushRecent(info))
       setActive('project')
@@ -74,6 +77,44 @@ export default function App() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function scanProjectWithDependencies(root: string, savedRoots: string[] = []): Promise<ProjectInfo> {
+    const projectInfo = await scanProject(root, settings.baseGamePath || null)
+    const dependencies = projectInfo.descriptor?.dependencies ?? []
+    const dependencyRoots: string[] = []
+    const normalize = (value: string) => value.trim().replace(/^"|"$/g, '').toLocaleLowerCase()
+
+    for (let index = 0; index < dependencies.length; index += 1) {
+      const dependencyName = dependencies[index]
+      let dependencyRoot: string | null = savedRoots[index] ?? null
+      let dependencyInfo: ProjectInfo | null = null
+
+      if (dependencyRoot) {
+        try { dependencyInfo = await scanProject(dependencyRoot, settings.baseGamePath || null) }
+        catch { dependencyInfo = null; dependencyRoot = null }
+        if (dependencyInfo?.descriptor?.name && normalize(dependencyInfo.descriptor.name) !== normalize(dependencyName)) {
+          dependencyInfo = null
+          dependencyRoot = null
+        }
+      }
+
+      while (!dependencyRoot) {
+        const selected = await pickDirectory(t('project.pickDependency', { name: dependencyName }))
+        if (!selected) throw new Error(t('project.dependencyRequired', { name: dependencyName }))
+        dependencyInfo = await scanProject(selected, settings.baseGamePath || null)
+        if (!dependencyInfo.descriptor?.name) {
+          throw new Error(t('project.dependencyDescriptorMissing', { path: selected }))
+        }
+        if (normalize(dependencyInfo.descriptor.name) !== normalize(dependencyName)) {
+          throw new Error(t('project.dependencyMismatch', { expected: dependencyName, actual: dependencyInfo.descriptor.name }))
+        }
+        dependencyRoot = dependencyInfo.root
+      }
+      dependencyRoots.push(dependencyRoot)
+    }
+
+    return { ...projectInfo, dependencyRoots }
   }
 
   async function autodetectBaseGame() {
@@ -147,6 +188,7 @@ export default function App() {
       <FocusWorkspace
         root={project.root}
         baseGame={project.baseGame || settings.baseGamePath || null}
+        dependencyRoots={project.dependencyRoots ?? EMPTY_DEPENDENCY_ROOTS}
         onExit={() => setActive('project')}
         onOpenFile={(path) => {
           setFilesRequest({ path, id: Date.now() })

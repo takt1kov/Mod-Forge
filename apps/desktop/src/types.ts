@@ -23,6 +23,7 @@ export type ProjectInfo = {
   name: string
   descriptor?: DescriptorInfo | null
   baseGame?: string | null
+  dependencyRoots?: string[]
   inventory: Inventory
   warnings: string[]
 }

@@ -84,7 +84,15 @@ pub struct MapSession {
 
 impl MapSession {
     pub fn load(root: &Path, base_game: Option<&Path>) -> Result<Arc<MapSession>, String> {
-        let (map_dir, map_source) = locate_map_dir(root, base_game)?;
+        let fallbacks = base_game.into_iter().collect::<Vec<_>>();
+        Self::load_with_fallbacks(root, &fallbacks)
+    }
+
+    pub fn load_with_fallbacks(
+        root: &Path,
+        fallbacks: &[&Path],
+    ) -> Result<Arc<MapSession>, String> {
+        let (map_dir, map_source) = locate_map_dir(root, fallbacks)?;
         let definition = definition::load(&map_dir.join("definition.csv"))?;
 
         let image = image::open(map_dir.join("provinces.bmp"))
@@ -97,7 +105,7 @@ impl MapSession {
             grid.push(definition.color_to_id.get(&key).copied().unwrap_or(0));
         }
 
-        let states = states::load_states(root, base_game);
+        let states = states::load_states_with_fallbacks(root, fallbacks);
         let max_grid = grid.iter().copied().max().unwrap_or(0);
         let len = max_grid.max(definition.max_id) as usize + 1;
         let mut province_states = vec![0u32; len];
@@ -109,8 +117,8 @@ impl MapSession {
             }
         }
 
-        let country_colors = states::load_country_colors(root, base_game);
-        let categories = states::load_categories(root, base_game);
+        let country_colors = states::load_country_colors_with_fallbacks(root, fallbacks);
+        let categories = states::load_categories_with_fallbacks(root, fallbacks);
 
         let mut bboxes: HashMap<u32, [u32; 4]> = HashMap::new();
         for y in 0..height {
@@ -268,22 +276,18 @@ impl MapSession {
     }
 }
 
-fn locate_map_dir(
-    root: &Path,
-    base_game: Option<&Path>,
-) -> Result<(PathBuf, &'static str), String> {
+fn locate_map_dir(root: &Path, fallbacks: &[&Path]) -> Result<(PathBuf, &'static str), String> {
     let mod_map = root.join("map");
     if has_map_files(&mod_map) {
         return Ok((mod_map, "mod"));
     }
-    if let Some(base) = base_game {
+    for base in fallbacks {
         let base_map = base.join("map");
         if has_map_files(&base_map) {
             return Ok((base_map, "base"));
         }
-        return Err("The mod has no map data and the base game folder has none either".into());
     }
-    Err("The mod has no map/provinces.bmp or map/definition.csv, and the HOI4 base game was not found".into())
+    Err("No map/provinces.bmp and map/definition.csv were found in the selected mod, its dependencies, or the HOI4 base game".into())
 }
 
 fn has_map_files(dir: &Path) -> bool {

@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::project_file::{read_project_file, sanitize_relative};
+use crate::project_file::{read_project_file_with_fallbacks, sanitize_relative};
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -65,14 +65,23 @@ pub fn apply_focus_edit(
     relative: &str,
     edit: &FocusEdit,
 ) -> Result<Option<String>, String> {
+    apply_focus_edit_with_fallbacks(root, &[], relative, edit)
+}
+
+pub fn apply_focus_edit_with_fallbacks(
+    root: &Path,
+    fallbacks: &[&Path],
+    relative: &str,
+    edit: &FocusEdit,
+) -> Result<Option<String>, String> {
     let clean = sanitize_relative(relative)?;
-    if !root.join(&clean).is_file() {
+    if !root.join(&clean).is_file() && !fallbacks.iter().any(|base| base.join(&clean).is_file()) {
         return Err(format!(
             "Focus file not found in the mod folder: {}",
             clean.display()
         ));
     }
-    let file = read_project_file(root, None, relative)?;
+    let file = read_project_file_with_fallbacks(root, fallbacks, relative)?;
     let mut lines: Vec<String> = file.content.split('\n').map(str::to_string).collect();
 
     match edit.action {
@@ -843,11 +852,20 @@ fn inline_pairs(code: &str) -> Vec<(String, String)> {
 /// Returns the raw source text of a single `focus = { ... }` block,
 /// comments and formatting preserved, ready for a code editor.
 pub fn focus_block_text(root: &Path, relative: &str, focus_id: &str) -> Result<String, String> {
+    focus_block_text_with_fallbacks(root, &[], relative, focus_id)
+}
+
+pub fn focus_block_text_with_fallbacks(
+    root: &Path,
+    fallbacks: &[&Path],
+    relative: &str,
+    focus_id: &str,
+) -> Result<String, String> {
     let id = focus_id.trim();
     if id.is_empty() {
         return Err("Focus id cannot be empty".into());
     }
-    let file = read_project_file(root, None, relative)?;
+    let file = read_project_file_with_fallbacks(root, fallbacks, relative)?;
     let lines: Vec<String> = file.content.split('\n').map(str::to_string).collect();
     let span = find_focus_span(&lines, id)
         .ok_or_else(|| format!("Focus '{id}' was not found in this file"))?;
@@ -864,8 +882,18 @@ pub fn apply_focus_block_edit(
     focus_id: &str,
     content: &str,
 ) -> Result<Option<String>, String> {
+    apply_focus_block_edit_with_fallbacks(root, &[], relative, focus_id, content)
+}
+
+pub fn apply_focus_block_edit_with_fallbacks(
+    root: &Path,
+    fallbacks: &[&Path],
+    relative: &str,
+    focus_id: &str,
+    content: &str,
+) -> Result<Option<String>, String> {
     let clean = sanitize_relative(relative)?;
-    if !root.join(&clean).is_file() {
+    if !root.join(&clean).is_file() && !fallbacks.iter().any(|base| base.join(&clean).is_file()) {
         return Err(format!(
             "Focus file not found in the mod folder: {}",
             clean.display()
@@ -884,7 +912,7 @@ pub fn apply_focus_block_edit(
         ));
     }
 
-    let file = read_project_file(root, None, relative)?;
+    let file = read_project_file_with_fallbacks(root, fallbacks, relative)?;
     let mut lines: Vec<String> = file.content.split('\n').map(str::to_string).collect();
     let span = find_focus_span(&lines, id)
         .ok_or_else(|| format!("Focus '{id}' was not found in this file"))?;
@@ -914,8 +942,17 @@ pub fn insert_focus_block(
     relative: &str,
     content: &str,
 ) -> Result<Option<String>, String> {
+    insert_focus_block_with_fallbacks(root, &[], relative, content)
+}
+
+pub fn insert_focus_block_with_fallbacks(
+    root: &Path,
+    fallbacks: &[&Path],
+    relative: &str,
+    content: &str,
+) -> Result<Option<String>, String> {
     let clean = sanitize_relative(relative)?;
-    if !root.join(&clean).is_file() {
+    if !root.join(&clean).is_file() && !fallbacks.iter().any(|base| base.join(&clean).is_file()) {
         return Err(format!(
             "Focus file not found in the mod folder: {}",
             clean.display()
@@ -924,7 +961,7 @@ pub fn insert_focus_block(
     let mut new_lines: Vec<String> = content.lines().map(str::to_string).collect();
     let new_id = validate_block_lines(&new_lines)?;
 
-    let file = read_project_file(root, None, relative)?;
+    let file = read_project_file_with_fallbacks(root, fallbacks, relative)?;
     let mut lines: Vec<String> = file.content.split('\n').map(str::to_string).collect();
     if find_focus_span(&lines, &new_id).is_some() {
         return Err(format!("Focus '{new_id}' already exists in this file"));

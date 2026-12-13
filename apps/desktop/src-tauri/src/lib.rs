@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use hoi4_gfx::export::GfxReport;
 use hoi4_gfx::flags::FlagReport;
-use hoi4_map::edit::{save_state_edits, SaveReport, StateEdit};
+use hoi4_map::edit::{save_state_edits_with_fallbacks, SaveReport, StateEdit};
 use hoi4_map::render::Mode;
 use hoi4_map::{MapMeta, MapSession};
 use serde::{Deserialize, Serialize};
@@ -296,6 +296,30 @@ fn check_base_game(path: String) -> bool {
     hoi4_model::steam::is_base_game_dir(&PathBuf::from(path))
 }
 
+fn project_fallback_paths(
+    dependency_roots: Option<Vec<String>>,
+    base_game: Option<String>,
+) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    for value in dependency_roots.unwrap_or_default() {
+        let path = PathBuf::from(value);
+        if path.is_dir() && !roots.contains(&path) {
+            roots.push(path);
+        }
+    }
+    if let Some(value) = base_game {
+        let path = PathBuf::from(value);
+        if path.is_dir() && !roots.contains(&path) {
+            roots.push(path);
+        }
+    }
+    roots
+}
+
+fn fallback_refs(roots: &[PathBuf]) -> Vec<&std::path::Path> {
+    roots.iter().map(PathBuf::as_path).collect()
+}
+
 #[tauri::command]
 fn scan_project(
     path: String,
@@ -316,10 +340,15 @@ fn read_project_file(
     path: String,
     base_game: Option<String>,
     relative: String,
+    dependency_roots: Option<Vec<String>>,
 ) -> Result<hoi4_model::project_file::FileContent, String> {
     let root = PathBuf::from(path);
-    let base_game = base_game.map(PathBuf::from);
-    hoi4_model::project_file::read_project_file(&root, base_game.as_deref(), &relative)
+    let fallbacks = project_fallback_paths(dependency_roots, base_game);
+    hoi4_model::project_file::read_project_file_with_fallbacks(
+        &root,
+        &fallback_refs(&fallbacks),
+        &relative,
+    )
 }
 
 #[tauri::command]
@@ -345,23 +374,36 @@ fn validate_file(relative: String, content: String) -> Vec<hoi4_model::Diagnosti
 }
 
 #[tauri::command]
-fn list_focus_files(path: String) -> Result<Vec<String>, String> {
+fn list_focus_files(
+    path: String,
+    dependency_roots: Option<Vec<String>>,
+) -> Result<Vec<String>, String> {
     let root = PathBuf::from(path);
-    let files = hoi4_model::find_focus_files(&root);
-    Ok(files
-        .iter()
-        .filter_map(|p| p.strip_prefix(&root).ok())
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .collect())
+    let mut paths = vec![root.clone()];
+    paths.extend(project_fallback_paths(dependency_roots, None));
+    let mut seen = std::collections::BTreeSet::new();
+    for source in paths {
+        for file in hoi4_model::find_focus_files(&source) {
+            if let Ok(relative) = file.strip_prefix(&source) {
+                seen.insert(relative.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    Ok(seen.into_iter().collect())
 }
 
 #[tauri::command]
-fn list_country_files(path: String) -> Result<Vec<String>, String> {
+fn list_country_files(
+    path: String,
+    dependency_roots: Option<Vec<String>>,
+) -> Result<Vec<String>, String> {
     let root = PathBuf::from(path);
     if !root.is_dir() {
         return Err(format!("Project folder not found: {}", root.display()));
     }
     let mut files = Vec::new();
+    let mut roots = vec![root.clone()];
+    roots.extend(project_fallback_paths(dependency_roots, None));
     for relative in [
         "common/country_tags",
         "common/countries",
@@ -372,7 +414,9 @@ fn list_country_files(path: String) -> Result<Vec<String>, String> {
         "localization/english",
         "localization/russian",
     ] {
-        collect_country_files(&root, &root.join(relative), &mut files);
+        for source in &roots {
+            collect_country_files(source, &source.join(relative), &mut files);
+        }
     }
     files.sort();
     files.dedup();
@@ -404,18 +448,35 @@ fn collect_country_files(root: &std::path::Path, dir: &std::path::Path, files: &
 }
 
 #[tauri::command]
-fn list_focus_tags(path: String) -> Result<Vec<String>, String> {
+fn list_focus_tags(
+    path: String,
+    dependency_roots: Option<Vec<String>>,
+) -> Result<Vec<String>, String> {
     let root = PathBuf::from(path);
-    let tags = hoi4_model::list_focus_tags(&root);
-    Ok(tags)
+    let mut tags = std::collections::BTreeSet::new();
+    let mut roots = vec![root];
+    roots.extend(project_fallback_paths(dependency_roots, None));
+    for source in roots {
+        tags.extend(hoi4_model::list_focus_tags(&source));
+    }
+    Ok(tags.into_iter().collect())
 }
 
 #[tauri::command]
-fn read_focus_file(path: String, relative: String) -> Result<hoi4_model::FocusTree, String> {
+fn read_focus_file(
+    path: String,
+    relative: String,
+    dependency_roots: Option<Vec<String>>,
+) -> Result<hoi4_model::FocusTree, String> {
     let root = PathBuf::from(path);
     let relative = hoi4_model::project_file::sanitize_relative(&relative)?;
-    let file_path = root.join(&relative);
-    hoi4_model::parse_focus_tree(&root, &file_path)
+    let mut roots = vec![root.clone()];
+    roots.extend(project_fallback_paths(dependency_roots, None));
+    let source = roots
+        .iter()
+        .find(|source| source.join(&relative).is_file())
+        .ok_or_else(|| format!("Focus file not found: {}", relative.display()))?;
+    hoi4_model::parse_focus_tree(source, &source.join(&relative))
 }
 
 #[tauri::command]
@@ -423,17 +484,35 @@ fn save_focus_edit(
     path: String,
     relative: String,
     edit: hoi4_model::focus_edit::FocusEdit,
+    dependency_roots: Option<Vec<String>>,
 ) -> Result<hoi4_model::FocusTree, String> {
     let root = PathBuf::from(path);
-    hoi4_model::focus_edit::apply_focus_edit(&root, &relative, &edit)?;
+    let fallbacks = project_fallback_paths(dependency_roots, None);
+    hoi4_model::focus_edit::apply_focus_edit_with_fallbacks(
+        &root,
+        &fallback_refs(&fallbacks),
+        &relative,
+        &edit,
+    )?;
     let relative = hoi4_model::project_file::sanitize_relative(&relative)?;
     hoi4_model::parse_focus_tree(&root, &root.join(&relative))
 }
 
 #[tauri::command]
-fn read_focus_block(path: String, relative: String, focus_id: String) -> Result<String, String> {
+fn read_focus_block(
+    path: String,
+    relative: String,
+    focus_id: String,
+    dependency_roots: Option<Vec<String>>,
+) -> Result<String, String> {
     let root = PathBuf::from(path);
-    hoi4_model::focus_edit::focus_block_text(&root, &relative, &focus_id)
+    let fallbacks = project_fallback_paths(dependency_roots, None);
+    hoi4_model::focus_edit::focus_block_text_with_fallbacks(
+        &root,
+        &fallback_refs(&fallbacks),
+        &relative,
+        &focus_id,
+    )
 }
 
 #[tauri::command]
@@ -442,9 +521,17 @@ fn save_focus_block(
     relative: String,
     focus_id: String,
     content: String,
+    dependency_roots: Option<Vec<String>>,
 ) -> Result<hoi4_model::FocusTree, String> {
     let root = PathBuf::from(path);
-    hoi4_model::focus_edit::apply_focus_block_edit(&root, &relative, &focus_id, &content)?;
+    let fallbacks = project_fallback_paths(dependency_roots, None);
+    hoi4_model::focus_edit::apply_focus_block_edit_with_fallbacks(
+        &root,
+        &fallback_refs(&fallbacks),
+        &relative,
+        &focus_id,
+        &content,
+    )?;
     let relative = hoi4_model::project_file::sanitize_relative(&relative)?;
     hoi4_model::parse_focus_tree(&root, &root.join(&relative))
 }
@@ -454,9 +541,16 @@ fn add_focus_block(
     path: String,
     relative: String,
     content: String,
+    dependency_roots: Option<Vec<String>>,
 ) -> Result<hoi4_model::FocusTree, String> {
     let root = PathBuf::from(path);
-    hoi4_model::focus_edit::insert_focus_block(&root, &relative, &content)?;
+    let fallbacks = project_fallback_paths(dependency_roots, None);
+    hoi4_model::focus_edit::insert_focus_block_with_fallbacks(
+        &root,
+        &fallback_refs(&fallbacks),
+        &relative,
+        &content,
+    )?;
     let relative = hoi4_model::project_file::sanitize_relative(&relative)?;
     hoi4_model::parse_focus_tree(&root, &root.join(&relative))
 }
@@ -467,8 +561,17 @@ fn read_focus_loc(
     path: String,
     base_game: Option<String>,
     focus_id: String,
+    dependency_roots: Option<Vec<String>>,
 ) -> hoi4_model::focus_loc::FocusLoc {
-    let key = format!("{path}|{}", base_game.clone().unwrap_or_default());
+    let fallback_paths = project_fallback_paths(dependency_roots, base_game);
+    let key = format!(
+        "{path}|{}",
+        fallback_paths
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(";")
+    );
     let index = {
         let mut guard = match state.0.lock() {
             Ok(guard) => guard,
@@ -477,10 +580,9 @@ fn read_focus_loc(
         match &*guard {
             Some((cached_key, index)) if *cached_key == key => index.clone(),
             _ => {
-                let base = base_game.map(PathBuf::from);
-                let index = Arc::new(hoi4_model::focus_loc::LocIndex::build(
+                let index = Arc::new(hoi4_model::focus_loc::LocIndex::build_with_fallbacks(
                     &PathBuf::from(&path),
-                    base.as_deref(),
+                    &fallback_refs(&fallback_paths),
                 ));
                 *guard = Some((key, index.clone()));
                 index
@@ -495,11 +597,12 @@ async fn focus_icon_thumbnails(
     path: String,
     base_game: Option<String>,
     sprites: Vec<String>,
+    dependency_roots: Option<Vec<String>>,
 ) -> Result<std::collections::HashMap<String, Option<Vec<u8>>>, String> {
     let mod_root = PathBuf::from(path);
-    let base_root = base_game.map(PathBuf::from);
+    let fallback_roots = project_fallback_paths(dependency_roots, base_game);
     tauri::async_runtime::spawn_blocking(move || {
-        hoi4_gfx::assets::focus_thumbnails(&mod_root, base_root.as_deref(), &sprites)
+        hoi4_gfx::assets::focus_thumbnails_with_roots(&mod_root, &fallback_roots, &sprites)
     })
     .await
     .map_err(|err| err.to_string())
@@ -511,16 +614,17 @@ async fn country_flag_thumbnail(
     base_game: Option<String>,
     tag: String,
     ideology: Option<String>,
+    dependency_roots: Option<Vec<String>>,
 ) -> Result<Option<Vec<u8>>, String> {
     if !(2..=5).contains(&tag.len()) || !tag.chars().all(|ch| ch.is_ascii_alphanumeric()) {
         return Err("Invalid country tag".into());
     }
     let mod_root = PathBuf::from(path);
-    let base_root = base_game.map(PathBuf::from);
+    let fallback_roots = project_fallback_paths(dependency_roots, base_game);
     tauri::async_runtime::spawn_blocking(move || {
-        hoi4_gfx::assets::flag_thumbnail(
+        hoi4_gfx::assets::flag_thumbnail_with_roots(
             &mod_root,
-            base_root.as_deref(),
+            &fallback_roots,
             &tag,
             ideology.as_deref(),
             1024,
@@ -531,48 +635,56 @@ async fn country_flag_thumbnail(
 }
 
 #[tauri::command]
-async fn country_flag_ideologies(path: String, tag: String) -> Result<Vec<String>, String> {
+async fn country_flag_ideologies(
+    path: String,
+    tag: String,
+    dependency_roots: Option<Vec<String>>,
+) -> Result<Vec<String>, String> {
     if !(2..=5).contains(&tag.len()) || !tag.chars().all(|ch| ch.is_ascii_alphanumeric()) {
         return Err("Invalid country tag".into());
     }
     let root = PathBuf::from(path);
+    let mut roots = vec![root.clone()];
+    roots.extend(project_fallback_paths(dependency_roots, None));
     tauri::async_runtime::spawn_blocking(move || {
         let prefix = format!("{}_", tag.to_ascii_uppercase());
         let mut ideologies = std::collections::BTreeSet::new();
-        for variant in ["", "medium", "small"] {
-            let directory = if variant.is_empty() {
-                root.join("gfx/flags")
-            } else {
-                root.join("gfx/flags").join(variant)
-            };
-            let Ok(entries) = std::fs::read_dir(directory) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let file = entry.path();
-                if !file.is_file()
-                    || !file
-                        .extension()
-                        .and_then(|ext| ext.to_str())
-                        .is_some_and(|ext| {
-                            ["tga", "dds", "png", "bmp"]
-                                .iter()
-                                .any(|candidate| ext.eq_ignore_ascii_case(candidate))
-                        })
-                {
-                    continue;
-                }
-                let Some(stem) = file.file_stem().and_then(|stem| stem.to_str()) else {
+        for root in &roots {
+            for variant in ["", "medium", "small"] {
+                let directory = if variant.is_empty() {
+                    root.join("gfx/flags")
+                } else {
+                    root.join("gfx/flags").join(variant)
+                };
+                let Ok(entries) = std::fs::read_dir(directory) else {
                     continue;
                 };
-                if stem.to_ascii_uppercase().starts_with(&prefix) {
-                    let ideology = stem[prefix.len()..].to_ascii_lowercase();
-                    if !ideology.is_empty()
-                        && ideology
-                            .chars()
-                            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-'))
+                for entry in entries.flatten() {
+                    let file = entry.path();
+                    if !file.is_file()
+                        || !file
+                            .extension()
+                            .and_then(|ext| ext.to_str())
+                            .is_some_and(|ext| {
+                                ["tga", "dds", "png", "bmp"]
+                                    .iter()
+                                    .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+                            })
                     {
-                        ideologies.insert(ideology);
+                        continue;
+                    }
+                    let Some(stem) = file.file_stem().and_then(|stem| stem.to_str()) else {
+                        continue;
+                    };
+                    if stem.to_ascii_uppercase().starts_with(&prefix) {
+                        let ideology = stem[prefix.len()..].to_ascii_lowercase();
+                        if !ideology.is_empty()
+                            && ideology.chars().all(|ch| {
+                                ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-')
+                            })
+                        {
+                            ideologies.insert(ideology);
+                        }
                     }
                 }
             }
@@ -588,13 +700,15 @@ async fn open_map(
     state: tauri::State<'_, MapStore>,
     path: String,
     base_game: Option<String>,
+    dependency_roots: Option<Vec<String>>,
 ) -> Result<MapMeta, String> {
     let root = PathBuf::from(path);
-    let base = base_game.map(PathBuf::from);
-    let session =
-        tauri::async_runtime::spawn_blocking(move || MapSession::load(&root, base.as_deref()))
-            .await
-            .map_err(|err| err.to_string())??;
+    let fallbacks = project_fallback_paths(dependency_roots, base_game);
+    let session = tauri::async_runtime::spawn_blocking(move || {
+        MapSession::load_with_fallbacks(&root, &fallback_refs(&fallbacks))
+    })
+    .await
+    .map_err(|err| err.to_string())??;
     let meta = session.meta();
     *state
         .0
@@ -628,12 +742,13 @@ async fn save_states(
     path: String,
     base_game: Option<String>,
     edits: Vec<StateEdit>,
+    dependency_roots: Option<Vec<String>>,
 ) -> Result<SaveStatesResult, String> {
     let root = PathBuf::from(path);
-    let base = base_game.map(PathBuf::from);
+    let fallbacks = project_fallback_paths(dependency_roots, base_game);
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let report = save_state_edits(&root, base.as_deref(), &edits)?;
-        let session = MapSession::load(&root, base.as_deref())?;
+        let report = save_state_edits_with_fallbacks(&root, &fallback_refs(&fallbacks), &edits)?;
+        let session = MapSession::load_with_fallbacks(&root, &fallback_refs(&fallbacks))?;
         let meta = session.meta();
         Ok::<_, String>((report, meta, session))
     })

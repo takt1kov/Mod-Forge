@@ -74,21 +74,19 @@ impl State {
 }
 
 pub fn load_states(root: &Path, base: Option<&Path>) -> Vec<State> {
+    let fallbacks = base.into_iter().collect::<Vec<_>>();
+    load_states_with_fallbacks(root, &fallbacks)
+}
+
+pub fn load_states_with_fallbacks(root: &Path, fallbacks: &[&Path]) -> Vec<State> {
     let mut states: HashMap<u32, State> = HashMap::new();
     let mod_dir = root.join("history").join("states");
-    let mod_files: BTreeSet<String> = text_files(&mod_dir)
-        .iter()
-        .filter_map(|path| relative_path(path, root))
-        .collect();
-    if let Some(base) = base {
+    for base in fallbacks.iter().rev() {
         let base_dir = base.join("history").join("states");
         for path in text_files(&base_dir) {
             let Some(relative) = relative_path(&path, base) else {
                 continue;
             };
-            if mod_files.contains(&relative) {
-                continue;
-            }
             load_file(&path, &relative, Source::Base, &mut states);
         }
     }
@@ -278,15 +276,23 @@ fn parse_u64(text: &str) -> Option<u64> {
 }
 
 pub fn load_country_colors(root: &Path, base: Option<&Path>) -> HashMap<String, [u8; 3]> {
+    let fallbacks = base.into_iter().collect::<Vec<_>>();
+    load_country_colors_with_fallbacks(root, &fallbacks)
+}
+
+pub fn load_country_colors_with_fallbacks(
+    root: &Path,
+    fallbacks: &[&Path],
+) -> HashMap<String, [u8; 3]> {
     let mut colors = HashMap::new();
-    if let Some(base) = base {
+    for base in fallbacks.iter().rev() {
         load_colors_dir(&base.join("common").join("countries"), &mut colors);
     }
     load_colors_dir(&root.join("common").join("countries"), &mut colors);
 
     // Country files are named after the country (Germany.txt); tags come from country_tags.
     let mut tags: HashMap<String, String> = HashMap::new();
-    if let Some(base) = base {
+    for base in fallbacks.iter().rev() {
         load_tags_dir(&base.join("common").join("country_tags"), &mut tags);
     }
     load_tags_dir(&root.join("common").join("country_tags"), &mut tags);
@@ -295,7 +301,10 @@ pub fn load_country_colors(root: &Path, base: Option<&Path>) -> HashMap<String, 
         let path = if mod_file.is_file() {
             Some(mod_file)
         } else {
-            base.map(|base| base.join("common").join(&relative))
+            fallbacks.iter().find_map(|base| {
+                let candidate = base.join("common").join(&relative);
+                candidate.is_file().then_some(candidate)
+            })
         };
         if let Some(rgb) = path.and_then(|path| read_color_file(&path)) {
             colors.insert(tag, rgb);
@@ -472,8 +481,13 @@ fn hsv_to_rgb(hue: f64, saturation: f64, value: f64) -> [u8; 3] {
 }
 
 pub fn load_categories(root: &Path, base: Option<&Path>) -> Vec<String> {
+    let fallbacks = base.into_iter().collect::<Vec<_>>();
+    load_categories_with_fallbacks(root, &fallbacks)
+}
+
+pub fn load_categories_with_fallbacks(root: &Path, fallbacks: &[&Path]) -> Vec<String> {
     let mut categories = BTreeSet::new();
-    if let Some(base) = base {
+    for base in fallbacks.iter().rev() {
         load_categories_dir(&base.join("common").join("state_category"), &mut categories);
     }
     load_categories_dir(&root.join("common").join("state_category"), &mut categories);

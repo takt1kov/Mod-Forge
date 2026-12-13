@@ -7,10 +7,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use hoi4_model::project_file::{read_project_file, save_project_file};
+use hoi4_model::project_file::save_project_file;
 use serde::{Deserialize, Serialize};
 
-use crate::states::{load_states, State};
+use crate::states::State;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,7 +90,16 @@ pub fn save_state_edits(
     base_game: Option<&Path>,
     edits: &[StateEdit],
 ) -> Result<SaveReport, String> {
-    let states = load_states(root, base_game);
+    let fallbacks = base_game.into_iter().collect::<Vec<_>>();
+    save_state_edits_with_fallbacks(root, &fallbacks, edits)
+}
+
+pub fn save_state_edits_with_fallbacks(
+    root: &Path,
+    fallbacks: &[&Path],
+    edits: &[StateEdit],
+) -> Result<SaveReport, String> {
+    let states = crate::states::load_states_with_fallbacks(root, fallbacks);
     let by_id: HashMap<u32, &State> = states.iter().map(|state| (state.id, state)).collect();
 
     let mut groups: BTreeMap<String, Vec<&StateEdit>> = BTreeMap::new();
@@ -107,7 +116,8 @@ pub fn save_state_edits(
 
     let mut report = SaveReport::default();
     for (relative, file_edits) in groups {
-        let file = read_project_file(root, base_game, &relative)?;
+        let file =
+            hoi4_model::project_file::read_project_file_with_fallbacks(root, fallbacks, &relative)?;
         let original = file.content.clone();
         let mut content = original.clone();
         for edit in file_edits {

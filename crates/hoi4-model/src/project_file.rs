@@ -12,6 +12,52 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 pub const BACKUP_DIR: &str = ".modforge";
+const BACKUP_RETENTION: usize = 15;
+
+/// Copies an existing project file into a timestamped backup set and prunes
+/// older sets so the newest `BACKUP_RETENTION` copies remain available.
+pub fn backup_project_file(root: &Path, relative: &str) -> Result<Option<String>, String> {
+    let clean = sanitize_relative(relative)?;
+    let source = root.join(&clean);
+    if !source.is_file() {
+        return Ok(None);
+    }
+
+    let backup_root = root.join(BACKUP_DIR).join("backups");
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let backup_path = backup_root.join(stamp.to_string()).join(&clean);
+    if let Some(parent) = backup_path.parent() {
+        fs::create_dir_all(parent).map_err(|err| format!("Cannot create backup folder: {err}"))?;
+    }
+    fs::copy(&source, &backup_path).map_err(|err| format!("Cannot create backup: {err}"))?;
+    prune_backups(&backup_root)?;
+    Ok(Some(backup_path.display().to_string()))
+}
+
+fn prune_backups(backup_root: &Path) -> Result<(), String> {
+    let entries = match fs::read_dir(backup_root) {
+        Ok(entries) => entries,
+        Err(err) => return Err(format!("Cannot list backups: {err}")),
+    };
+    let mut sets = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            entry.file_type().ok().filter(|kind| kind.is_dir()).map(|_| {
+                let modified = entry.metadata().and_then(|metadata| metadata.modified()).ok();
+                (entry.path(), modified)
+            })
+        })
+        .collect::<Vec<_>>();
+    sets.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)));
+    let excess = sets.len().saturating_sub(BACKUP_RETENTION);
+    for (path, _) in sets.into_iter().take(excess) {
+        fs::remove_dir_all(path).map_err(|err| format!("Cannot remove old backup: {err}"))?;
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -61,6 +107,17 @@ pub fn read_project_file(
     base_game: Option<&Path>,
     relative: &str,
 ) -> Result<FileContent, String> {
+    let fallbacks = base_game.into_iter().collect::<Vec<_>>();
+    read_project_file_with_fallbacks(root, &fallbacks, relative)
+}
+
+/// Reads from the selected mod first, then from each fallback root in priority order.
+/// Files found outside the selected mod are marked read-only; saves still target `root`.
+pub fn read_project_file_with_fallbacks(
+    root: &Path,
+    fallback_roots: &[&Path],
+    relative: &str,
+) -> Result<FileContent, String> {
     let clean = sanitize_relative(relative)?;
     let normalized = clean
         .components()
@@ -75,13 +132,15 @@ pub fn read_project_file(
     if mod_path.is_file() {
         return read_file(mod_path, normalized, FileSource::Mod);
     }
-    if let Some(base) = base_game {
+    for base in fallback_roots {
         let base_path = base.join(&clean);
         if base_path.is_file() {
             return read_file(base_path, normalized, FileSource::Base);
         }
     }
-    Err(format!("File not found in mod or base game: {normalized}"))
+    Err(format!(
+        "File not found in the mod or its dependency/base folders: {normalized}"
+    ))
 }
 
 fn read_file(path: PathBuf, normalized: String, source: FileSource) -> Result<FileContent, String> {
@@ -111,26 +170,7 @@ pub fn save_project_file(
     let clean = sanitize_relative(relative)?;
     let destination = root.join(&clean);
 
-    let backup = if destination.is_file() {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_millis())
-            .unwrap_or(0);
-        let backup_path = root
-            .join(BACKUP_DIR)
-            .join("backups")
-            .join(stamp.to_string())
-            .join(&clean);
-        if let Some(parent) = backup_path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|err| format!("Cannot create backup folder: {err}"))?;
-        }
-        fs::copy(&destination, &backup_path)
-            .map_err(|err| format!("Cannot create backup: {err}"))?;
-        Some(backup_path.display().to_string())
-    } else {
-        None
-    };
+    let backup = backup_project_file(root, relative)?;
 
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)

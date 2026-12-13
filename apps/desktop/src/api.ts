@@ -94,6 +94,7 @@ export async function readProjectFile(
   root: string,
   baseGame: string | null,
   relative: string,
+  dependencyRoots: string[] = [],
 ): Promise<FileContent> {
   if (!isTauri) {
     const content = demoContents[relative]
@@ -111,6 +112,7 @@ export async function readProjectFile(
     path: root,
     baseGame,
     relative,
+    dependencyRoots,
   })
 }
 
@@ -136,9 +138,9 @@ export async function validateFile(relative: string, content: string): Promise<D
   return invoke<Diagnostic[]>('validate_file', { relative, content })
 }
 
-export async function openMap(root: string, baseGame: string | null): Promise<MapMeta> {
+export async function openMap(root: string, baseGame: string | null, dependencyRoots: string[] = []): Promise<MapMeta> {
   if (!isTauri) return demoOpenMap()
-  return invoke<MapMeta>('open_map', { path: root, baseGame })
+  return invoke<MapMeta>('open_map', { path: root, baseGame, dependencyRoots })
 }
 
 export async function renderMap(mode: MapMode): Promise<ArrayBuffer> {
@@ -155,9 +157,10 @@ export async function saveStates(
   root: string,
   baseGame: string | null,
   edits: StateEdit[],
+  dependencyRoots: string[] = [],
 ): Promise<SaveStatesResult> {
   if (!isTauri) return demoSaveStates(edits)
-  return invoke<SaveStatesResult>('save_states', { path: root, baseGame, edits })
+  return invoke<SaveStatesResult>('save_states', { path: root, baseGame, edits, dependencyRoots })
 }
 
 export const imageExtensions = [
@@ -287,24 +290,24 @@ export async function convertIdeologyFlag(
   return invoke<FlagReport>('convert_ideology_flag', { path: root, relative, tag, ideology })
 }
 
-export async function listFocusFiles(root: string): Promise<string[]> {
+export async function listFocusFiles(root: string, dependencyRoots: string[] = []): Promise<string[]> {
   if (!isTauri) return demoFocusFiles
-  return invoke<string[]>('list_focus_files', { path: root })
+  return invoke<string[]>('list_focus_files', { path: root, dependencyRoots })
 }
 
-export async function listCountryFiles(root: string): Promise<string[]> {
+export async function listCountryFiles(root: string, dependencyRoots: string[] = []): Promise<string[]> {
   if (!isTauri) return []
-  return invoke<string[]>('list_country_files', { path: root })
+  return invoke<string[]>('list_country_files', { path: root, dependencyRoots })
 }
 
-export async function listFocusTags(root: string): Promise<string[]> {
+export async function listFocusTags(root: string, dependencyRoots: string[] = []): Promise<string[]> {
   if (!isTauri) return ['GEN', 'DEM']
-  return invoke<string[]>('list_focus_tags', { path: root })
+  return invoke<string[]>('list_focus_tags', { path: root, dependencyRoots })
 }
 
-export async function readFocusFile(root: string, relative: string): Promise<FocusTree> {
+export async function readFocusFile(root: string, relative: string, dependencyRoots: string[] = []): Promise<FocusTree> {
   if (!isTauri) return demoFocusTree
-  return invoke<FocusTree>('read_focus_file', { path: root, relative })
+  return invoke<FocusTree>('read_focus_file', { path: root, relative, dependencyRoots })
 }
 
 export type FocusIconThumbnails = Record<string, number[] | null>
@@ -313,9 +316,10 @@ export async function focusIconThumbnails(
   root: string,
   baseGame: string | null,
   sprites: string[],
+  dependencyRoots: string[] = [],
 ): Promise<FocusIconThumbnails> {
   if (!isTauri) return Object.fromEntries(sprites.map((sprite) => [sprite, null]))
-  return invoke<FocusIconThumbnails>('focus_icon_thumbnails', { path: root, baseGame, sprites })
+  return invoke<FocusIconThumbnails>('focus_icon_thumbnails', { path: root, baseGame, sprites, dependencyRoots })
 }
 
 export async function countryFlagThumbnail(
@@ -323,29 +327,32 @@ export async function countryFlagThumbnail(
   baseGame: string | null,
   tag: string,
   ideology: string,
+  dependencyRoots: string[] = [],
 ): Promise<number[] | null> {
   if (!isTauri) return null
-  return invoke<number[] | null>('country_flag_thumbnail', { path: root, baseGame, tag, ideology })
+  return invoke<number[] | null>('country_flag_thumbnail', { path: root, baseGame, tag, ideology, dependencyRoots })
 }
 
-export async function countryFlagIdeologies(root: string, tag: string): Promise<string[]> {
+export async function countryFlagIdeologies(root: string, tag: string, dependencyRoots: string[] = []): Promise<string[]> {
   if (!isTauri) return ['democratic', 'communism', 'fascism', 'neutrality']
-  return invoke<string[]>('country_flag_ideologies', { path: root, tag })
+  return invoke<string[]>('country_flag_ideologies', { path: root, tag, dependencyRoots })
 }
 
 export async function saveFocusEdit(
   root: string,
   relative: string,
   edit: FocusEdit,
+  dependencyRoots: string[] = [],
 ): Promise<FocusTree> {
   if (!isTauri) return demoSaveFocusEdit(edit)
-  return invoke<FocusTree>('save_focus_edit', { path: root, relative, edit })
+  return invoke<FocusTree>('save_focus_edit', { path: root, relative, edit, dependencyRoots })
 }
 
 export async function readFocusBlock(
   root: string,
   relative: string,
   focusId: string,
+  dependencyRoots: string[] = [],
 ): Promise<string> {
   if (!isTauri) {
     const focus = demoFocusTree.focuses.find((f) => f.id === focusId)
@@ -364,13 +371,14 @@ export async function readFocusBlock(
     lines.push('\t}')
     return lines.join('\n')
   }
-  return invoke<string>('read_focus_block', { path: root, relative, focusId })
+  return invoke<string>('read_focus_block', { path: root, relative, focusId, dependencyRoots })
 }
 
 export async function readFocusLoc(
   root: string,
   baseGame: string | null,
   focusId: string,
+  dependencyRoots: string[] = [],
 ): Promise<FocusLoc> {
   if (!isTauri) {
     const focus = demoFocusTree.focuses.find((f) => f.id === focusId)
@@ -380,13 +388,14 @@ export async function readFocusLoc(
       desc: 'Demo focus description',
     }
   }
-  return invoke<FocusLoc>('read_focus_loc', { path: root, baseGame, focusId })
+  return invoke<FocusLoc>('read_focus_loc', { path: root, baseGame, focusId, dependencyRoots })
 }
 
 export async function addFocusBlock(
   root: string,
   relative: string,
   content: string,
+  dependencyRoots: string[] = [],
 ): Promise<FocusTree> {
   if (!isTauri) {
     const id = /(?:^|\n)\s*id\s*=\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(content)?.[1]
@@ -396,7 +405,7 @@ export async function addFocusBlock(
     }
     return structuredClone(demoFocusTree)
   }
-  return invoke<FocusTree>('add_focus_block', { path: root, relative, content })
+  return invoke<FocusTree>('add_focus_block', { path: root, relative, content, dependencyRoots })
 }
 
 export async function saveFocusBlock(
@@ -404,6 +413,7 @@ export async function saveFocusBlock(
   relative: string,
   focusId: string,
   content: string,
+  dependencyRoots: string[] = [],
 ): Promise<FocusTree> {
   if (!isTauri) {
     if (!content.includes(`id = ${focusId}`)) {
@@ -416,6 +426,7 @@ export async function saveFocusBlock(
     relative,
     focusId,
     content,
+    dependencyRoots,
   })
 }
 

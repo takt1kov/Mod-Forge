@@ -6,9 +6,10 @@ import { readProjectFile, saveProjectFile, validateFile } from '../../api'
 import { pdxExtensions } from '../../editor/pdx'
 import type { Diagnostic, FileContent } from '../../types'
 
-type Props = { root: string; baseGame: string | null; path: string; onDirtyChange: (dirty: boolean) => void }
+type Props = { root: string; baseGame: string | null; dependencyRoots?: string[]; path: string; onDirtyChange: (dirty: boolean) => void }
+const EMPTY_DEPENDENCY_ROOTS: string[] = []
 
-export default function WorkspaceFileEditor({ root, baseGame, path, onDirtyChange }: Props) {
+export default function WorkspaceFileEditor({ root, baseGame, dependencyRoots = EMPTY_DEPENDENCY_ROOTS, path, onDirtyChange }: Props) {
   const { t } = useTranslation()
   const draftKey = `modforge-file-draft:${encodeURIComponent(root.toLowerCase())}:${path}`
   const [file, setFile] = useState<FileContent | null>(null)
@@ -26,14 +27,14 @@ export default function WorkspaceFileEditor({ root, baseGame, path, onDirtyChang
   useEffect(() => {
     let cancelled = false
     setFile(null); setError(null)
-    void readProjectFile(root, baseGame, path).then((data) => {
+    void readProjectFile(root, baseGame, path, dependencyRoots).then((data) => {
       if (cancelled) return
       if (data.readOnly) throw new Error(t('files.readonly'))
       const stored = localStorage.getItem(draftKey)
       setFile(data); setOriginal(data.content); setContent(stored ?? data.content)
     }).catch((cause) => { if (!cancelled) setError(t('files.loadError', { msg: String(cause) })) })
     return () => { cancelled = true }
-  }, [root, baseGame, path, draftKey, t])
+  }, [root, baseGame, dependencyRoots, path, draftKey, t])
 
   useEffect(() => {
     if (!file) return

@@ -308,10 +308,24 @@ pub fn flag_thumbnail(
     ideology: Option<&str>,
     max_side: u32,
 ) -> Result<Option<Vec<u8>>, String> {
+    let fallbacks = base_game
+        .into_iter()
+        .map(Path::to_path_buf)
+        .collect::<Vec<_>>();
+    flag_thumbnail_with_roots(mod_root, &fallbacks, tag, ideology, max_side)
+}
+
+pub fn flag_thumbnail_with_roots(
+    mod_root: &Path,
+    fallback_roots: &[PathBuf],
+    tag: &str,
+    ideology: Option<&str>,
+    max_side: u32,
+) -> Result<Option<Vec<u8>>, String> {
     let mut roots = vec![mod_root.to_path_buf()];
     append_dlc_roots(mod_root, &mut roots);
-    if let Some(base) = base_game {
-        if base != mod_root {
+    for base in fallback_roots {
+        if base != mod_root && !roots.contains(base) {
             roots.push(base.to_path_buf());
             append_dlc_roots(base, &mut roots);
         }
@@ -319,7 +333,12 @@ pub fn flag_thumbnail(
 
     let tag = tag.to_ascii_uppercase();
     let ideology = ideology
-        .filter(|value| !value.is_empty() && value.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
+        .filter(|value| {
+            !value.is_empty()
+                && value
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        })
         .map(str::to_ascii_lowercase);
 
     // HOI4 often stores only ideology-specific large flags. For example, a
@@ -364,7 +383,10 @@ fn find_best_flag_image(roots: &[PathBuf], stems: &[String]) -> Option<DynamicIm
                     };
                     let (width, height) = image.dimensions();
                     let area = u64::from(width) * u64::from(height);
-                    if best.as_ref().map_or(true, |(best_area, _)| area > *best_area) {
+                    if best
+                        .as_ref()
+                        .map_or(true, |(best_area, _)| area > *best_area)
+                    {
                         best = Some((area, image));
                     }
                 }
@@ -387,7 +409,11 @@ fn discover_ideology_flag_stems(roots: &[PathBuf], tag: &str) -> Vec<String> {
                 || !path
                     .extension()
                     .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ["tga", "dds", "png", "bmp"].iter().any(|candidate| ext.eq_ignore_ascii_case(candidate)))
+                    .is_some_and(|ext| {
+                        ["tga", "dds", "png", "bmp"]
+                            .iter()
+                            .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+                    })
             {
                 continue;
             }
@@ -411,10 +437,22 @@ pub fn focus_thumbnails(
     base_game: Option<&Path>,
     sprites: &[String],
 ) -> HashMap<String, Option<Vec<u8>>> {
+    let fallbacks = base_game
+        .into_iter()
+        .map(Path::to_path_buf)
+        .collect::<Vec<_>>();
+    focus_thumbnails_with_roots(mod_root, &fallbacks, sprites)
+}
+
+pub fn focus_thumbnails_with_roots(
+    mod_root: &Path,
+    fallback_roots: &[PathBuf],
+    sprites: &[String],
+) -> HashMap<String, Option<Vec<u8>>> {
     let mut roots = vec![mod_root.to_path_buf()];
     append_dlc_roots(mod_root, &mut roots);
-    if let Some(base) = base_game {
-        if base != mod_root {
+    for base in fallback_roots {
+        if base != mod_root && !roots.contains(base) {
             roots.push(base.to_path_buf());
             append_dlc_roots(base, &mut roots);
         }
